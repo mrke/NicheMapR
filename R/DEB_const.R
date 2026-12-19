@@ -265,7 +265,7 @@ DEB_const<-function(
     h_N <- 384238
     mu_N <- 244e3/5
   }
-  if(all(n_M_nitro == c(1, 2, 1, 2))){ # urea
+  if(all(n_M_nitro == c(1, 4, 1, 2))){ # urea
     h_N <- 631890
     mu_N <- 122e3
   }
