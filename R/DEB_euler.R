@@ -64,7 +64,7 @@
 #' @param minclutch = 0, Minimum clutch size if not enough in reproduction buffer for clutch size predicted by \code{clutch_ab} - if zero, will not operate
 #' @param batch = 1, Invoke Pequerie et al.'s batch laying model?
 #' @param lambda = 1/2
-#' @param VTMIN = 26, Voluntary thermal maximum, degrees C, controls whether repro event can occur at a given time
+#' @param VTMIN = 26, Voluntary thermal minimum, degrees C, controls whether repro event can occur at a given time
 #' @param VTMAX = 39, Voluntary thermal maximum, degrees C, controls whether repro event can occur at a given time
 #' @param arrhenius = matrix(data = matrix(data = c(rep(T_A,8),rep(T_AL,8),rep(T_AH,8),rep(T_L,8),rep(T_H,8)), nrow = 8, ncol = 5), nrow = 8, ncol = 5), Stage-specific 5-parameter Arrhenius thermal response for DEB model (T_A,T_AL,T_AH,T_L,T_H)
 #' @param arrhenius2 = matrix(data = matrix(data = c(rep(T_A2,8),rep(T_AL2,8),rep(T_AH2,8),rep(T_L2,8),rep(T_H2,8)), nrow = 8, ncol = 5), nrow = 8, ncol = 5), Stage-specific 5-parameter Arrhenius thermal response for maturity maintenance (causes 'Temperature Size Rule' effect) DEB model (T_A2,T_AL2,T_AH2,T_L2,T_H2)
@@ -375,25 +375,26 @@ DEB_euler<-function(
       p_C <- E_pres * V_pres * vT / L_pres
     }
     dVdt <- V_pres * r
-    if(starve_mode > 1){
-      if(V_pres * r < 0){
-        starve <- V_pres * r * -1 * mu_V * d_V / w_V
+    # starvation: if the buffers hold this step's somatic maintenance deficit, structure is kept and the deficit is paid from them
+    starve <- 0
+    if(starve_mode > 0 & r < 0 & E_H_pres >= E_Hp){
+      starve <- max(0, p_MT * V_pres * (1 + L_T / L_pres) - kap * E_pres * vT * L_pres ^ 2)
+      if((E_R + E_B) >= starve){
+        r <- 0
         dVdt <- 0
-        if(E_B + E_R < starve){ # reproduction and batch buffer has run out so draw from structure
-          dVdt <- V_pres * r
-          starve <- 0
-        }
+        p_C <- E_pres * vT * L_pres ^ 2
       }else{
         starve <- 0
       }
     }
   }
 
-  if(E_s_pres > V_pres ^ (2 / 3) * p_AmT * f){
-    p_A <- V_pres ^ (2 / 3) * p_AmT * f
-  }else{
-    p_A <- E_s_pres
+  # assimilation from the stomach content at the start of the step
+  p_A <- 0
+  if(E_H_pres >= E_Hb){
+    p_A <- min(V_pres ^ (2 / 3) * p_AmT * f, kap_X * max(0, E_s_pres))
   }
+  p_A_stomach <- p_A
 
   # reserve dynamics
   if(E_H_pres < E_Hb){
@@ -403,11 +404,7 @@ DEB_euler<-function(
     E_temp <- ((E_pres * V_pres / p_AmT) + dUEdt) * p_AmT / (V_pres + dVdt)
     dEdt <- E_temp - E_pres
   }else{
-    if(E_s_pres * kap_X > p_A){
-      dEdt <- p_A / L_pres ^ 3 - (E_pres * vT) / L_pres
-    }else{
-      dEdt <- max(0, E_s_pres * kap_X / V_pres) - (E_pres * vT) / L_pres
-    }
+    dEdt <- p_A / L_pres ^ 3 - (E_pres * vT) / L_pres
   }
 
   p_J <- k_JT * E_H_pres
@@ -485,56 +482,40 @@ DEB_euler<-function(
      if(breeding == 0){
       p_B <- 0
      }else{
-      #if the repro buffer is lower than what p_B would be (see below), p_B is p_R
-      if(E_R < batchprep){
-       p_B <- p_R
-      }else{
-       #otherwise it is a faster rate, as specified in Pecquerie et. al JSR 2009 Anchovy paper,
-       #with lambda (the fraction of the year the animals breed if food/temperature not limiting) = 0.583 or 7 months of the year
-       p_B <- max(batchprep, p_R)
-      }
+      # faster rate as in Pecquerie et al. 2009 (JSR, anchovy), with lambda the fraction
+      # of the year spent breeding, capped at what the reproduction buffer holds
+      p_B <- min(max(batchprep, p_R), p_R + E_R)
      }
     }else{
      p_B <- p_R
    }#end check for whether batch mode is operating
   }#end check for immature or mature
-  p_R <- max(0, p_R - p_B) # take finalised value of p_B from p_R
+  p_B <- max(0, p_B)
+  p_R <- p_R - p_B # take finalised value of p_B from p_R
 
-  if(starve_mode > 0){
-    # draw from reproduction and then batch buffers under starvation
-    if(starve > 0 & E_R >= starve){
-      p_R <- p_R - starve
-      starve <- 0
-    }
-    if(starve > 0 & (E_B + E_R) >= starve){
-      p_B <- p_R + p_B - starve
-      p_R <- 0
-      starve <- 0
-    }
+  # starvation deficit, and any maturity maintenance shortfall, paid from the reproduction buffer, then the batch
+  W_R <- 0
+  W_B <- 0
+  if(E_H_pres >= E_Hp){
+    deficit <- starve + max(0, -1 * p_R)
+    p_R <- max(0, p_R)
+    W_R <- min(deficit, E_R)
+    W_B <- min(deficit - W_R, E_B)
   }
   if(starve_mode == 2){
-    # draw from reproduction and then batch buffers under starvation to keep reserve density topped up
+    # keep reserve density topped up from the buffers
     if((E_H_pres >= E_Hp) & ((E / E_m) < 0.95)){
       if(dEdt < 0){
-        if(E_R > (-1 * dEdt * V)){
-          p_R <- p_R + dEdt * V
-          dEdt <- 0
-        }
-        if(((E_B + E_R) > (-1 * dEdt * V)) & (dEdt != 0)){
-          p_B <- p_R + p_B + dEdt * V
-          p_R <- 0
-          dEdt <- 0
+        topup <- -1 * dEdt * V
+        if((E_R - W_R + E_B - W_B) >= topup){
+          topup_R <- min(topup, E_R - W_R)
+          W_R <- W_R + topup_R
+          W_B <- W_B + topup - topup_R
+          E <- E_pres
         }
       }else{
-        if(E_s_pres * kap_X > p_A){
-          dEdt <- (p_R + p_B + p_A) / L_pres ^ 3 - (E * vT) / L_pres
-        }else{
-          dEdt <- max(0, (p_R + p_B + E_s * kap_X) / L_pres ^ 3) - (E * vT) / L_pres
-        }
+        dEdt <- dEdt + (p_R + p_B) / V
         E <- E_pres + dEdt
-        if(E < 0){ #make sure E doesn't go below zero
-          E <- 0
-        }
         p_R <- 0
         p_B <- 0
       }
@@ -549,9 +530,6 @@ DEB_euler<-function(
    }
   }
 
-  if(E_s_pres < p_A){
-    p_A <- E_s_pres
-  }
   p_A <- max(0, p_A)
   p_C <- max(0, p_C)
   # more powers
@@ -568,8 +546,8 @@ DEB_euler<-function(
 
   #accumulate energy/matter in reproduction buffer
   if(E_H >= E_Hp){
-   E_R <- max(0, E_R + p_R)
-   E_B <- max(0, E_B + p_B * kap_R)
+   E_R <- max(0, E_R + p_R - W_R)
+   E_B <- max(0, E_B + p_B * kap_R - W_B)
   }
 
   if(stage == 2 & metab_mode == 0){
@@ -658,7 +636,7 @@ DEB_euler<-function(
   }
 
   if((E_B>clutchenergy)){
-    if((Tb >= VTMIN)  |  (Tb <= VTMAX)){
+    if((Tb >= VTMIN) & (Tb <= VTMAX)){
       if(day == spawnday & spawnday != 0){
         testclutch <- floor(E_B / E_0)
         if(testclutch > clutchsize){
@@ -697,7 +675,7 @@ DEB_euler<-function(
    }else{
     p_X <- 0
    }
-    dEsdt <- p_X - (p_AmT / kap_X) * V ^ (2 / 3)
+    dEsdt <- p_X - p_A_stomach / kap_X
   }else{
    p_X <- 0
    dEsdt <- 0

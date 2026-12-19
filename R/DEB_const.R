@@ -381,33 +381,36 @@ DEB_const<-function(
         dEs <- 0
         dq <- 0
         dhs <- 0
-        dR <- p_R
+        dR <- 0
         dB <- 0
       }else{ # post-embryo
 
-        # structure and starvation
-        if(starve_mode > 0){
-          if(V * r < 0){
-            dS <- V * r * -1 * mu_V * d_V / w_V # J / t, starvation energy to be subtracted from reproduction buffer if necessary
-            dV <- 0
-            if(B + R < dS){ # reproduction and batch buffer has run out so draw from structure
-              dV <- V * r
-              dS <- 0
-            }
-          }else{
-            dS <- 0
-          }
+        # starvation: while the buffers hold energy, structure is kept and the somatic maintenance deficit dS is paid from them
+        dS <- 0
+        if(starve_mode > 0 & r < 0 & H >= E_Hp & (R + B) > 0){
+          r <- 0
+          dV <- 0
+          p_C <- E * (v * s_M) * L ^ 2
+          dS <- max(0, p_M * V * (1 + L_T / L) - kap * p_C)
         }
 
-        # assimilation
+        # feeding
+        acthr <- 1
+        if(acthr > 0){
+          p_X <- f * (p_Xm * s_M) * ((X / K) / (1 + X / K)) * V ^ (2 / 3)
+        }else{
+          p_X <- 0
+        }
+
+        # assimilation, at the maximum rate while the stomach holds food; an empty stomach passes ingested food straight through
         p_A <- (p_Am * s_M) * f * L ^ 2
+        if(E_s <= 0){
+          p_A <- min(p_A, kap_X * p_X)
+        }
+        dEs <- p_X - p_A / kap_X
 
         # reserve
-        if(E_s * kap_X > p_A){
-          dE <- p_A / L ^ 3 - (E * (v * s_M)) / L
-        }else{
-          dE <- max(0, (E_s * kap_X) / L ^ 3) - (E * (v * s_M)) / L
-        }
+        dE <- p_A / L ^ 3 - (E * (v * s_M)) / L
 
         if(metab_mode == 1 & H >= E_Hj){
           p_C <- p_A - dE * V
@@ -420,16 +423,6 @@ DEB_const<-function(
         }else{
           dH <- 0
         }
-        acthr <- 1
-        # feeding
-        if(acthr > 0){
-          # Regulates X dynamics
-          p_X <- f * (p_Xm * s_M) * ((X / K) / (1 + X / K)) * V ^ (2 / 3)
-        }else{
-          p_X <- 0
-        }
-        dEs <- p_X - ((p_Am * s_M) / kap_X) * V ^ (2 / 3)
-
         if(metab_mode == 1 & H >= E_Hj){
           r <- 0 # no growth in abp after puberty - not setting this to zero messes up ageing calculation
         }
@@ -445,11 +438,6 @@ DEB_const<-function(
           p_R <- (1 - kap) * p_C - p_J
         }
 
-        if(R <= 0 & B <= 0 & S > 0 &  p_R < S){
-          dV <- -1 * abs(p_R) * w_V / (mu_V * d_V)  # subtract from structure since not enough flow to reproduction to pay for pay for somatic maintenance
-          p_R <- 0
-        }
-
         if(H < E_Hp){
           p_B <- 0
         }else{
@@ -458,61 +446,58 @@ DEB_const<-function(
             if(breeding == 0){
               p_B <- 0
             }else{
-              #if the repro buffer is lower than what p_B would be (see below), p_B is p_R
-              if(R < batchprep){
-                p_B <- p_R
-              }else{
-                #otherwise it is a faster rate, as specified in Pecquerie et. al JSR 2009 Anchovy paper,
-                #with lambda (the fraction of the year the animals breed if food/temperature not limiting) = 0.583 or 7 months of the year
-                p_B <- max(batchprep, p_R)
+              # faster rate as in Pecquerie et al. 2009 (JSR, anchovy), with lambda the fraction of the year
+              # spent breeding, easing back to p_R as the reproduction buffer empties (over one time step)
+              excess <- max(batchprep, p_R) - p_R
+              p_B <- p_R
+              if(R > 0 & excess > 0){
+                p_B <- p_R + excess * R / (R + excess)
               }
             }
           }else{
             p_B <- p_R
           }#end check for whether batch mode is operating
         }#end check for immature or mature
-        p_R <- max(0, p_R - p_B) # take finalised value of p_B from p_R
+        p_B <- max(0, p_B)
+        p_R <- p_R - p_B # take finalised value of p_B from p_R
+        if(H < E_Hp){
+          p_R <- 0 # (1 - kap) * p_C - p_J goes to maturation, not the buffer
+        }
 
-        if(starve_mode > 0){
-          # draw from reproduction and then batch buffers under starvation
-          if(dS > 0 & R >= dS){
-            p_R <- p_R - dS
-            dS <- 0
-          }
-          if(dS > 0 & (B + R) >= dS){
-            p_B <- p_R + p_B - dS
+        # starvation deficit, and any maturity maintenance shortfall, paid from the reproduction buffer, then the batch
+        W_R <- 0
+        W_B <- 0
+        if(R > 0){
+          W_R <- dS
+        }else{
+          W_B <- dS
+          if(p_R < 0){
+            W_B <- W_B - p_R
             p_R <- 0
-            dS <- 0
           }
         }
 
-        if(starve_mode == 2){
-          # draw from reproduction and then batch buffers under starvation to keep reserve density topped up
-          if((H >= E_Hp) & ((E / E_m) < 0.95)){
-            if(dE < 0){
-              if(R > (-1 * dE * V)){
-                p_R <- p_R + dE * V
-                dE <- 0
-              }
-              if(((B + R) > (-1 * dE * V)) & (dE != 0)){
-                p_B <- p_R + p_B + dE * V
-                p_R <- 0
-                dE <- 0
-              }
+        if(starve_mode == 2 & H >= E_Hp & e < 0.95){
+          # keep reserve density topped up from the buffers
+          if(dE < 0){
+            if(R > 0){
+              W_R <- W_R - dE * V
+              dE <- 0
             }else{
-              if(E_s * kap_X > p_A){
-                dE <- (p_R + p_B + p_A) / L ^ 3 - (E * v) / L
-              }else{
-                dE <- max(0, (p_R + p_B + E_s / kap_X) / L ^ 3) - (E * v) / L
+              if(B > 0){
+                W_B <- W_B - dE * V
+                dE <- 0
               }
-              p_R <- 0
-              p_B <- 0
             }
+          }else{
+            dE <- dE + (p_R + p_B) / V
+            p_R <- 0
+            p_B <- 0
           }
         }
-        #accumulate energy/matter in reproduction and batch buffers
-        dR <- p_R
-        dB <- p_B * kap_R
+        #accumulate energy/matter in reproduction and batch buffers (batch before the overhead, as kap_R is applied when E_B is formed)
+        dR <- p_R - W_R
+        dB <- p_B * kap_R - W_B
       }
 
       y = list(c(dV, dE, dH, dEs, dS, dq, dhs, dR, dB))
@@ -570,23 +555,21 @@ DEB_const<-function(
       E <- y[1] # J, RESERVE
       L <- y[2] # CM, STRUCTURAL LENGTH
       E_R <- y[3] #J, REPRODUCTION BUFFER
-      E_S <- max(0, min(y[4], E_sm * (L ^ 3))) #J, STOMACH ENERGY
+      E_S <- max(0, y[4]) #J, STOMACH ENERGY
 
       V <- L ^ 3                                 # CM^3, STRUCTURAL VOLUME
       e <- E / V / E_m                        # -, SCALED RESERVE DENSITY
       r <- (e * k_E - g * k_M)/ (e + g)    # 1/TIME, SPECIFIC GROWTH RATE
       p_C <- E * (k_E - r)                       # J/TIME, MOBILISATION RATE
-      p_A <- f2 * p_Am * V                       # J/TIME, ASSIMILATION RATE, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
-      p_X <- p_Xm * ((X / K) / (f2 + X / K)) * V # J/TIME, FOOD ENERGY INTAKE RATE, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
-      #p_X <- p_A / kap_X                         # J/TIME, FOOD ENERGY INTAKE RATE, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
-      if(E_S < p_A){                             # NO ASSIMILATION IF STOMACH TOO EMPTY
-        dE <- max(0, E_S) - p_C                           # J/TIME, CHANGE IN RESERVE
-      }else{
-        dE <- f * p_Am * V - p_C                 # J/TIME, CHANGE IN RESERVE, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
+      p_A <- f * p_Am * V                        # J/TIME, ASSIMILATION RATE, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
+      p_X <- f2 * p_Xm * ((X / K) / (1 + X / K)) * V # J/TIME, FOOD ENERGY INTAKE RATE
+      if(E_S <= 0){                                      # EMPTY STOMACH PASSES INGESTED FOOD STRAIGHT THROUGH
+        p_A <- min(p_A, kap_X * p_X)
       }
+      dE <- p_A - p_C                                    # J/TIME, CHANGE IN RESERVE
       dL <- r * L / 3                            # CM/TIME, CHANGE IN LENGTH
       dER <- (1 - kap) * p_C - p_J               # J/TIME, CHANGE IN REPROD BUFFER
-      dEs <- p_X - f * (p_Am / kap_X) * V        # J/TIME, CHANGE IN STOMACH ENERGY, NOTE MULTPLYING BY V SINCE ALREADY DIVIDED BY L_B WHICH IS THE SAME AS MULT BY V^2/3 AND BY L/L_b
+      dEs <- p_X - p_A / kap_X                           # J/TIME, CHANGE IN STOMACH ENERGY
 
       y <- list(c(dE, dL, dER, dEs))
     })
@@ -622,28 +605,33 @@ DEB_const<-function(
       E <- y[1] # J, RESERVE
       E_R <- y[2] # J, REPRODUCTION BUFFER
       E_B <- y[3] # J, EGG BATCH BUFFER
-      E_s <- max(0, min(y[4], E_sm * (L ^ 3))) # J, ENERGY OF THE STOMACH
+      E_s <- max(0, y[4])                 # J, ENERGY OF THE STOMACH
       q <- y[5] # -, aging acceleration
       hs <- y[6] # -, hazard rate
       V <- L ^ 3
       E_m <- p_Am / v   # -, SCALED RESERVE DENSITY
       e <- E / V / E_m
-      p_C <- E * k_E             # J/TIME, RESERVE MOBILISATION
-      p_R <- p_C - p_M - p_J     # J/TIME, ENERGY ALLOCATION FROM RESERVE TO E_R
-      p_X <- p_Xm * ((X / K) / (f2 + X / K)) * V ^ (2 / 3) # J/TIME, FOOD ENERGY INTAKE RATE
+      p_C <- E * k_E              # J/TIME, RESERVE MOBILISATION
+      p_R <- p_C - p_M - p_J # J/TIME, ENERGY ALLOCATION FROM RESERVE TO E_R
+      p_X <- f2 * p_Xm * ((X / K) / (1 + X / K)) * V ^ (2 / 3) # J/TIME, FOOD ENERGY INTAKE RATE
       if(breed == 1){
-        p_CR <- kap_R * p_R        # J/H, DRAIN FROM E_R TO EGGS
+        p_RB <- k_E * max(0, E_R)  # J/TIME, DRAIN OF THE REPRODUCTION BUFFER INTO EGGS
+        p_CR <- kap_R * p_RB              # J/TIME, EGG ENERGY
       }else{
+        p_RB <- 0
         p_CR <- 0
       }
-      if(E_s < p_A){      # NO ASSIMILATION IF STOMACH TOO EMPTY
-        dE <- max(E_s, 0) - p_C           # J/TIME, CHANGE IN RESERVE
-      }else{
-        dE <- f * p_Am * V - p_C  # J/TIME, CHANGE IN RESERVE
+      p_A <- f * p_Am * V ^ (2 / 3) # J/TIME, ASSIMILATION
+      if(E_s <= 0){                       # EMPTY STOMACH PASSES INGESTED FOOD STRAIGHT THROUGH
+        p_A <- min(p_A, kap_X * p_X)
       }
-      dER <- max(0, p_R - p_CR) # J/TIME, CHANGE IN REPROD BUFFER
-      dEB <- p_CR                # J/TIME, CHANGE IN EGG BUFFER
-      dES <- p_X - f * (p_Am / kap_X) * V # J/TIME, CHANGE IN STOMACH ENERGY
+      dE <- p_A - p_C                     # J/TIME, CHANGE IN RESERVE
+      dER <- p_R - p_RB                   # J/TIME, CHANGE IN REPROD BUFFER
+      if(E_R <= 0){
+        dER <- max(0, dER)
+      }
+      dEB <- p_CR                         # J/TIME, CHANGE IN EGG BUFFER
+      dES <- p_X - p_A / kap_X            # J/TIME, CHANGE IN STOMACH ENERGY
       r <- 0
       # ageing (equation 6.2 in Kooijman 2010 (DEB3)
       dq <- (q * (V / L_m ^ 3) * s_G + h_a) * e * (((v * s_M) / L) - r) - r * q # ageing acceleration
@@ -1015,7 +1003,6 @@ DEB_const<-function(
                    E_sm = E_sm,
                    s_G = s_G,
                    h_a = h_aT,
-                   L = L_pres,
                    breed = breeding,
                    s_M = s_M,
                    E_m = E_m,
@@ -1042,7 +1029,7 @@ DEB_const<-function(
     hs <- c(DEB.state.embryo$L * 0, DEB.state.larva$L * 0, DEB.state.pupa$V * 0, DEB.state.imago$hs)
     S <- hs * 0
     R <- c(DEB.state.embryo$L * 0, DEB.state.larva$E_R, DEB.state.pupa$V * 0 + tail(DEB.state.larva$E_R, 1), DEB.state.imago$E_R)
-    B <- 0
+    B <- c(DEB.state.embryo$L * 0, DEB.state.larva$L * 0, DEB.state.pupa$V * 0, DEB.state.imago$E_B)
     DEB.state <- as.data.frame(cbind(V, E, H, E_s, S, q, hs, R, B))
     E_Hp <- max(H)
     E_Hj <- E_Hp
@@ -1072,27 +1059,26 @@ DEB_const<-function(
     dEH[dEH < 0] <- 0
     p_R[1:t_birth] <- dEH[1:t_birth]
     p_R[(t_birth + t_pupate):(t_birth + t_pupate + t_eclose)] <- dEH[(t_birth + t_pupate):(t_birth + t_pupate + t_eclose)]
+  }else{ # before puberty p_R is the maturation flux
+    dEH <- c(0, DEB.state$H[2:(length(DEB.state$H))] - DEB.state$H[1:((length(DEB.state$H)-1))])
+    dEH[dEH < 0] <- 0
+    p_R[E_H < E_Hp] <- dEH[E_H < E_Hp]
   }
-  p_B <- c(0, DEB.state$B[2:(length(DEB.state$B))] - DEB.state$B[1:((length(DEB.state$B)-1))])
+  p_B <- c(0, DEB.state$B[2:(length(DEB.state$B))] - DEB.state$B[1:((length(DEB.state$B)-1))]) / kap_R
   if(metab_mode == 2){
     p_R[which(hs == init[5])-1] <- 0 # fixing spike caused by transition between pupa and imago
   }
-  p_B <- p_R + p_B
   p_B[E_H < E_Hp] <- 0
   p_B[p_B < 0] <- 0
   p_R[p_R < 0] <- 0
-  if(max(E_H) > E_Hp){ # temporary workaround for weird p_G driven by low p_R at transition to maturity
-    suppressWarnings(p_R_fix <- which(p_R == p_R[E_H > E_Hp])[1] - 1)
-    p_R[p_R_fix] <- (p_R[p_R_fix - 1] + p_B[p_R_fix + 1]) / 2
-  }
   E_R <- p_R * 0
   E_B <- E_R
   if(metab_mode != 2){
-    E_R[E_H >= E_Hp] <- cumsum(p_R[E_H >= E_Hp])
+    E_R[E_H >= E_Hp] <- DEB.state$R[E_H >= E_Hp]
   }else{
     E_R <- cumsum(p_R)
   }
-  E_B[E_H >= E_Hp] <- cumsum(p_B[E_H >= E_Hp] * kap_R)
+  E_B[E_H >= E_Hp] <- DEB.state$B[E_H >= E_Hp]
   s_M <- rep(1, length(E_H))
   if(metab_mode == 2){
     s_M <- V ^ (1 / 3) / L.b

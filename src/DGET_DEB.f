@@ -31,6 +31,7 @@ C     AN INSECT (HEMIMETABOLOUS)
       DOUBLE PRECISION KAP_R,KAP_X,L,L_M,L_T,LAMBDA,M_V,MU_E,MU_V,P_A
       DOUBLE PRECISION P_AM,P_B,P_C,P_J,P_R,P_X,PREGNANT,Q,R,RDOT
       DOUBLE PRECISION RPAR,S,S_G,V,V_M,VDOT,W_V,WAITING,X,Y
+      DOUBLE PRECISION P_M,W_R,W_B,EXCESS
 
 
       DIMENSION Y(N),DDEB(N),RPAR(35),IPAR(31)
@@ -87,11 +88,10 @@ C     AN INSECT (HEMIMETABOLOUS)
       V_M = L_M**3.
       E_SC = E / E_M                ! -, SCALED RESERVE DENSITY
       RDOT = VDOT * (E_SC / L - (1. + L_T / L) / L_M) / (E_SC + G)
-      P_C = E * (VDOT / L - RDOT) * V ! J / T, MOBILISATION RATE, EQUATION 2.12 DEB3
       IF((METAB_MODE.EQ.1).AND.(H.GE.E_HJ))THEN
        RDOT = MIN(0.0D0, RDOT)
-       P_C = E * V * VDOT / L ! J / T, MOBILISATION RATE, EQUATION 2.12 DEB3
       ENDIF
+      P_C = E * (VDOT / L - RDOT) * V ! J / T, MOBILISATION RATE, EQUATION 2.12 DEB3
       DV = V * RDOT
       
       IF(H.LT.E_HB)THEN ! EMBRYO
@@ -113,36 +113,18 @@ C     AN INSECT (HEMIMETABOLOUS)
        DB = 0.0D0
       ELSE ! POST-EMBRYO
       
-       ! structure and starvation
-       IF((V * RDOT < 0.0D0).AND.(STARVEMODE.GT.0.0D0))THEN
-        DS = -1. * V * RDOT * MU_V * D_V / W_V ! J / T, STARVATION ENERGY TO BE SUBTRACTED FROM REPRODUCTION BUFFER IF NECESSARY
+       ! STARVATION: WHILE THE BUFFERS HOLD ENERGY, STRUCTURE IS KEPT AND
+       ! THE SOMATIC MAINTENANCE DEFICIT DS IS PAID FROM THEM
+       DS = 0.0D0
+       IF((RDOT.LT.0.0D0).AND.(STARVEMODE.GT.0).AND.(H.GE.E_HP).AND.
+     &  ((R + B).GT.0.0D0))THEN
+        RDOT = 0.0D0
         DV = 0.0D0
-        IF((R + B) .LT. DS)THEN !# reproduction and batch buffer has run out so draw from structure
-         DV = V * RDOT
-         DS = 0.0D0
-        ENDIF
-       ELSE
-        DS = 0.0D0
+        P_C = E * VDOT * L ** 2.
+        P_M = K_M * G * KAP * E_M * V * (1. + L_T / L)
+        DS = MAX(0.0D0, P_M - KAP * P_C)
        ENDIF
-       
-       ! assimilation
-       P_A = P_AM * F * L ** 2.
-       
-       ! RESERVE
-       IF(E_S*kap_X .GT. P_A)THEN
-        DE = P_A / L**3. - (E * VDOT) / L
-       ELSE
-        DE = MAX(0.0D0, E_S*kap_X / L**3.) - (E * VDOT) / L
-       ENDIF
-       
-       ! MATURATION
-       P_J = K_J * H
-       IF(H .LT. E_HP)THEN
-        DH = (1. - KAP) * P_C - P_J
-       ELSE
-        DH = 0.0D0
-       ENDIF 
-       
+
        ! FEEDING
        IF(ACTHR .GT. 1.)THEN
         IF(FOODMODE.EQ.1)THEN
@@ -157,7 +139,25 @@ C     AN INSECT (HEMIMETABOLOUS)
        ELSE
         P_X = 0.0D0
        ENDIF
-       DES = P_X - (P_AM / KAP_X) * V**(2. / 3.)! J/TIME, CHANGE IN STOMACH ENERGY        
+
+       ! ASSIMILATION, AT THE MAXIMUM RATE WHILE THE STOMACH HOLDS FOOD;
+       ! AN EMPTY STOMACH PASSES INGESTED FOOD STRAIGHT THROUGH
+       P_A = P_AM * F * L ** 2.
+       IF(E_S.LE.0.0D0)THEN
+        P_A = MIN(P_A, KAP_X * P_X)
+       ENDIF
+       DES = P_X - P_A / KAP_X ! J/TIME, CHANGE IN STOMACH ENERGY
+
+       ! RESERVE
+       DE = P_A / L**3. - (E * VDOT) / L
+
+       ! MATURATION
+       P_J = K_J * H
+       IF(H .LT. E_HP)THEN
+        DH = (1. - KAP) * P_C - P_J
+       ELSE
+        DH = 0.0D0
+       ENDIF
 
        IF((METAB_MODE.EQ.1).AND.(H.GE.E_HJ))THEN
         RDOT=0. ! no growth in abp after puberty - not setting this to zero messes up ageing calculation
@@ -167,23 +167,17 @@ C     AN INSECT (HEMIMETABOLOUS)
        DQ = (Q * (V / V_M)*S_G + H_A)*E_SC* ((VDOT / L) - RDOT)-RDOT*Q
        DHS = Q - RDOT * HS
 
-       IF((METAB_MODE.EQ.1).AND.(H.GE.E_HJ))THEN
-        P_C = P_A - DE * V
-       ENDIF
+C      IF((METAB_MODE.EQ.1).AND.(H.GE.E_HJ))THEN
+C       P_C = P_A - DE * V
+C       IF(H .LT. E_HP)THEN
+C        P_J = K_J * H 
+C        DH = (1.-KAP) * P_C - P_J
+C       ENDIF
+C      ENDIF
        
        ! REPRODUCTION
-       IF((METAB_MODE.EQ.1).AND.(H.GE.E_HJ))THEN
-        P_R = (1.-KAP)*P_A-P_J
-       ELSE
-        P_R = (1.-KAP)*P_C-P_J
-       ENDIF
-      
-       IF((R.LE.0.0D0).AND.(B.LE.0.0D0).AND.(S.GT.0.0D0).AND.
-     & (P_R.LT.S))THEN
-        DV = -1. * ABS(P_R) * W_V / (MU_V * D_V)  ! SUBTRACT FROM STRUCTURE SINCE NOT ENOUGH FLOW TO REPRODUCTION TO PAY FOR SOMATIC MAINTENANCE
-        P_R = 0.0D0
-       ENDIF
-       
+       P_R = (1.-KAP)*P_C-P_J
+
        IF((H .LT. E_HP) .OR. (PREGNANT.EQ.1.))THEN
         P_B = 0.0D0
        ELSE
@@ -193,64 +187,57 @@ C     AN INSECT (HEMIMETABOLOUS)
          IF(BREEDING .LT. 1)THEN
           P_B = 0.0D0
          ELSE
-          !IF THE REPRO BUFFER IS LOWER THAN WHAT P_B WOULD BE (SEE BELOW), P_B IS P_R
-          IF(R.LT.BATCHPREP)THEN
-           P_B = P_R
-          ELSE
-           !OTHERWISE IT IS A FASTER RATE, AS SPECIFIED IN PECQUERIE ET. AL JSR 2009 ANCHOVY PAPER,
-           !WITH LAMBDA (THE FRACTION OF THE YEAR THE ANIMALS BREED IF FOOD/TEMPERATURE NOT LIMITING) = 0.583 OR 7 MONTHS OF THE YEAR
-           P_B = MAX(BATCHPREP, P_R)
+          ! FASTER RATE AS IN PECQUERIE ET AL. 2009 (JSR, ANCHOVY),
+          ! EASING BACK TO P_R AS THE BUFFER EMPTIES (ONE HOUR SCALE)
+          EXCESS = MAX(BATCHPREP, P_R) - P_R
+          P_B = P_R
+          IF((R.GT.0.0D0).AND.(EXCESS.GT.0.0D0))THEN
+           P_B = P_R + EXCESS * R / (R + EXCESS)
           ENDIF
          ENDIF
         ELSE
          P_B = P_R
         ENDIF!END CHECK FOR WHETHER BATCH MODE IS OPERATING
        ENDIF!END CHECK FOR IMMATURE OR MATURE
+       P_B = MAX(0.0D0, P_B)
        P_R = P_R - P_B ! TAKE FINALISED VALUE OF P_B FROM P_R
+       IF(H .LT. E_HP)THEN
+        P_R = 0.0D0 ! (1-KAP)P_C - P_J GOES TO MATURATION, NOT THE BUFFER
+       ENDIF
 
-       IF(STARVEMODE.GT.0)THEN
-        ! draw from reproduction and then batch buffers under starvation to delay structure being mobilised
-        IF((dS.GT.0.).AND.(R.GE.ds))THEN
-         p_R = p_R - dS
-         IF(H.LT.E_HP)THEN ! TAKE BACK SOME OF THE MATURITY PREVIOUSLY DETERMINED
-          dH = dH - dS
-         ENDIF
-         dS = 0.0D0
-        ENDIF
-        IF((dS.GT.0.0D0).AND.((B+R).GE.dS))THEN
-         p_B = p_R + p_B - dS
-         p_R = 0.0D0
-         dS = 0.0D0
+       ! STARVATION DEFICIT, AND ANY MATURITY MAINTENANCE SHORTFALL,
+       ! PAID FROM THE REPRODUCTION BUFFER, THEN THE BATCH
+       W_R = 0.0D0
+       W_B = 0.0D0
+       IF(R.GT.0.0D0)THEN
+        W_R = DS
+       ELSE
+        W_B = DS
+        IF(P_R.LT.0.0D0)THEN
+         W_B = W_B - P_R
+         P_R = 0.0D0
         ENDIF
        ENDIF
-       
-       IF(STARVEMODE.EQ.2)THEN
-        ! draw from reproduction and then batch buffers under starvation to keep reserve density topped up
-        IF((H.GE.E_HP).AND.((E/E_M).LT.0.95))THEN
-         IF(DE.LT.0.0D0)THEN
-          IF(R.GT.(-1.*dE*V))THEN
-           p_R = p_R + dE * V
-           dE = 0.0D0
-          ENDIF
-          IF(((B+R).GT.(-1.*dE*V)).AND.(DE.NE.0.0D0))THEN
-           p_B = p_R + p_B + dE * V
-           p_R = 0.0D0
-           dE = 0.0D0
-          ENDIF 
-         ELSE
-          IF(E_S*KAP_X.GT.P_A)THEN
-           DE = (p_R + p_B + P_A) / L**3. - (E * VDOT) / L
-          ELSE
-           DE = MAX(0.0D0,(p_R+p_B+E_S*KAP_X)/L**3.)-(E*VDOT) / L
-          ENDIF
-          p_R = 0.0D0
-          p_B = 0.0D0
+
+       IF((STARVEMODE.EQ.2).AND.(H.GE.E_HP).AND.(E_SC.LT.0.95))THEN
+        ! KEEP RESERVE DENSITY TOPPED UP FROM THE BUFFERS
+        IF(DE.LT.0.0D0)THEN
+         IF(R.GT.0.0D0)THEN
+          W_R = W_R - DE * V
+          DE = 0.0D0
+         ELSEIF(B.GT.0.0D0)THEN
+          W_B = W_B - DE * V
+          DE = 0.0D0
          ENDIF
+        ELSE
+         DE = DE + (P_R + P_B) / V
+         P_R = 0.0D0
+         P_B = 0.0D0
         ENDIF
        ENDIF
-       
-       DR = P_R
-       DB = P_B * KAP_R
+
+       DR = P_R - W_R
+       DB = P_B * KAP_R - W_B
        
       ENDIF
       
