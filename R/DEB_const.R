@@ -1126,7 +1126,7 @@ DEB_const<-function(
     p_G <- p_C - p_M2 - p_J
     p_G[E_H < E_He & p_A > 0] <- p_G[E_H < E_He & p_A > 0] - p_R[E_H < E_He & p_A > 0]
   }else{
-    p_G <- p_C - p_M2 - p_J - p_R - p_B
+    p_G <- E_G * c(0, V[2:length(V)] - V[1:(length(V) - 1)]) # growth, negative if shrinking
   }
   if(metab_mode >= 1){
     p_G[E_H >= E_Hj] <- 0
@@ -1269,7 +1269,7 @@ DEB_const<-function(
   GNWASTE <- JMNWASTE * w_N[1]
   wetgonad <- ((E_R / mu_E) * w_E) / d_Egg + ((E_B / mu_E) * w_E) / d_Egg
   wetstorage <- ((V * E / mu_E) * w_E) / d_E
-  wetgut <- ((E_s / mu_E) * w_E) / fdry
+  wetgut <- ((E_s / mu_X) * w_X) / fdry
   wetmass <- V * andens_deb + wetgonad + wetstorage + wetgut
 
   p_surv <- hs * 0

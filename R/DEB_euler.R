@@ -541,7 +541,7 @@ DEB_euler<-function(
   if(metab_mode == 1 & E_H >= E_Hj){
     p_G <- 0
   }else{
-    p_G <- p_C - p_M2 - p_J - p_R - p_B
+    p_G <- E_G * (V - V_pres) # growth, negative if shrinking
   }
 
   #accumulate energy/matter in reproduction buffer
@@ -635,7 +635,7 @@ DEB_euler<-function(
     }
   }
 
-  if((E_B>clutchenergy)){
+  if(E_B > clutchenergy & breeding == 1){
     if((Tb >= VTMIN) & (Tb <= VTMAX)){
       if(day == spawnday & spawnday != 0){
         testclutch <- floor(E_B / E_0)
@@ -750,7 +750,7 @@ DEB_euler<-function(
   GNWASTE <- JMNWASTE * w_N
   wetgonad <- ((E_R / mu_E) * w_E) / d_Egg + ((E_B / mu_E) * w_E) / d_Egg
   wetstorage <- ((V * E / mu_E) * w_E) / d_E
-  wetgut <- ((E_s / mu_E) * w_E) / fdry
+  wetgut <- ((E_s / mu_X) * w_X) / fdry
   wetmass <- V * andens_deb + wetgonad + wetstorage + wetgut
 
   # new states

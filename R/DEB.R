@@ -552,6 +552,9 @@ DEB<-function(
   hs <- max(DEB.state$hs, 0)
   p_R <- max(DEB.state$R - E_R, 0)
   p_B <- max(DEB.state$B - E_B, 0) / kap_R
+  if(E_H < E_Hp){
+    p_R <- E_H - E_H_pres # maturation this step
+  }
   if(E_H >= E_Hp){
    E_R <- max(DEB.state$R, 0)
    E_B <- max(DEB.state$B, 0)
@@ -596,7 +599,7 @@ DEB<-function(
   if(metab_mode == 1 & E_H >= E_Hj){
     p_G <- 0
   }else{
-    p_G <- p_C - p_M2 - p_J - p_R - p_B
+    p_G <- E_G * (V - V_pres) # growth, negative if shrinking
   }
 
   # J food eaten per hour
@@ -682,7 +685,7 @@ DEB<-function(
   }
 
 
-  if(E_B>clutchenergy){
+  if(E_B > clutchenergy & breeding == 1){
     if((Tb >= VTMIN) & (Tb <= VTMAX)){
       if(day == spawnday & spawnday != 0){
         testclutch <- floor(E_B / E_0)
@@ -769,7 +772,7 @@ DEB<-function(
   GNWASTE <- JMNWASTE * w_N
   wetgonad <- ((E_R / mu_E) * w_E) / d_Egg + ((E_B / mu_E) * w_E) / d_Egg
   wetstorage <- ((V * E / mu_E) * w_E) / d_E
-  wetgut <- ((E_s / mu_E) * w_E) / fdry
+  wetgut <- ((E_s / mu_X) * w_X) / fdry
   wetmass <- V * andens_deb + wetgonad + wetstorage + wetgut
 
   dsurvdt <- -1 * p_surv_pres * hs
