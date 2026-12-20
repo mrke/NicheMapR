@@ -773,7 +773,7 @@ micro_access_s2 <- function(
       RNetCDF::close.nc(nc)
       # compute clear sky solar for the site of interest, for cloud cover computation below
       cat("running micro_global to get clear sky solar \n")
-      micro_clearsky <- micro_global(loc = c(x[1], x[2]), clearsky = 1, timeinterval = 365, solonly = 1)
+      micro_clearsky <- micro_global(loc = c(x[1], x[2]), clearsky = 1, timeinterval = 365, solonly = 1, run.gads = run.gads)
       clearskyrad <- micro_clearsky$metout[,c(1, 13)]
       hourwind1 <- micro_clearsky$metout[, 8]
       minwind1 <- aggregate(hourwind1, by = list(micro_clearsky$metout[, 1]), FUN = min)[, 2]

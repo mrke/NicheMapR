@@ -1096,7 +1096,7 @@ micro_era5 <- function(
 
       if(clearsky == 1){
         cat("running micro_global to get clear sky solar \n")
-        micro_clearsky <- micro_global(loc = c(x[1], x[2]), clearsky = 1, timeinterval = 365, solonly = 1)
+        micro_clearsky <- micro_global(loc = c(x[1], x[2]), clearsky = 1, timeinterval = 365, solonly = 1, run.gads = run.gads)
         clearskyrad <- micro_clearsky$metout[, c(1, 13)]
         leapyears <- seq(1900, 2060, 4)
         ystart <- as.numeric(substr(dstart, 7, 10))
