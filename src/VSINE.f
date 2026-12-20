@@ -26,7 +26,7 @@ C     ******THIS PROGRAM COMPUTES TIME AND VALUES FOR MICROMET. *****
 
       double precision TIMARY,TIMSR,TIMSS,TIMAX,TIMIN,tmin2,tmax2,TIMTMX
      &  ,time,VMAX,VMIN,XA,YA,itair,icld,iwind,irelhum,vinit,tmin,tmax
-      double precision DEPS,vave
+      double precision DEPS,vave,H1,H2,V1,V2,Y0,XH
       double precision vsmin,vsmax,slope1,slope2,slope3,frmin,timec
       INTEGER I1,I2,I3,I4,I5,I6,I7,I8,I9,I10,I11,I12,IVAR,jsum,itest1,i
       integer microdaily,cnt,non,iday,itest2,itime,jct,I91,I92,I93
@@ -70,104 +70,54 @@ C     TIMSR,TIMSS,TIMAX PROVIDED BY SOLRAD
 
 C     X = TIME, Y = DEPENDENT VARIABLE, E.G. TEMPERATURE
 
-C     SETTING UP X,Y ARRAYS
+C     STRAIGHT LINES THROUGH (0 H, START VALUE), (FIRST EXTREME),
+C     (SECOND EXTREME) AND (24 H, DAILY MEAN), EVALUATED ON THE HOUR.
+C     TIMES OF EXTREMES ARE IN HUNDRED HOURS (HHMM), CONVERTED TO HOURS
       VSMIN = VMIN + 0.01*VAVE
-      VSMAX = VMAX - 0.01*VAVE  
+      VSMAX = VMAX - 0.01*VAVE
       if (timin .lt. timax) then
-c      morning minimum, afternoon maximum 
-       ITEST1 = int(TIMIN)/100
-       ITEST2 = int(TIMAX)/100
-C      Slope from midnight to morning minimum       
-       SLOPE1 = (VAVE - VSMIN)/(100.- TIMIN)
-C      Slope from morning minimum to aft. maximum        
-       SLOPE2 = (VSMIN - VSMAX)/(TIMIN - TIMAX) 
-C      Slope from aft. max. to midnight ave. for the day        
-       SLOPE3 = (VSMAX - VAVE)/(TIMAX - 2400.)
+c      morning minimum, afternoon maximum
+       H1 = AINT(TIMIN/100.) + (TIMIN - AINT(TIMIN/100.)*100.)/60.
+       H2 = AINT(TIMAX/100.) + (TIMAX - AINT(TIMAX/100.)*100.)/60.
+       V1 = VSMIN
+       V2 = VSMAX
       else
-c      morning maximum, afternoon minimum 
-       ITEST1 = int(TIMAX)/100
-       ITEST2 = int(TIMIN)/100
-C      Slope from midnight to morning maximum         
-       SLOPE1 = (VAVE - VSMAX)/(100. - TIMAX)
-C      Slope from morning maximum to aft. minimum           
-       SLOPE2 = (VSMAX - VSMIN)/(TIMAX - TIMIN) 
-C      Slope from aft. min. to midnight ave. for the day        
-       SLOPE3 = (VSMIN - VAVE)/(TIMIN - 2400.) 
-      endif  
+c      morning maximum, afternoon minimum
+       H1 = AINT(TIMAX/100.) + (TIMAX - AINT(TIMAX/100.)*100.)/60.
+       H2 = AINT(TIMIN/100.) + (TIMIN - AINT(TIMIN/100.)*100.)/60.
+       V1 = VSMAX
+       V2 = VSMIN
+      endif
+      if((microdaily.eq.1).and.(iday.gt.1))then
+       Y0 = VINIT
+      else
+       Y0 = VAVE
+      endif
 
       DO 12 I = 1,25
-C      FINDING THE INDEPENDENT VALUE, X      
+C      FINDING THE INDEPENDENT VALUE, X
        XA(I) = FLOAT(I)*100. - 100.
-C      CONVERTING FROM MILITARY TIME TO BIOME TIME   
+C      CONVERTING FROM MILITARY TIME TO BIOME TIME
        TIME = XA(I)
        ITIME=int(TIME/100.)
-       FRMIN=(TIME/100)-ITIME     
+       FRMIN=(TIME/100)-ITIME
        ITIME=ITIME*60
-       FRMIN=FRMIN*100.   
-       TIMEC=ITIME+FRMIN  
-       TIMARY(I) = TIMEC  
+       FRMIN=FRMIN*100.
+       TIMEC=ITIME+FRMIN
+       TIMARY(I) = TIMEC
 
-C      FINDING THE DEPENDENT VALUE, Y
-       IF (I .EQ. 1) THEN
-        if((microdaily.eq.1).and.(iday.gt.1))then
-         YA(I) = VINIT
-        else
-         YA(I) = VAVE 
-        endif
-        GO TO 12
+C      FINDING THE DEPENDENT VALUE, Y, AT HOUR XH
+       XH = FLOAT(I) - 1.
+       IF (XH .LT. H1) THEN
+        YA(I) = Y0 + (V1 - Y0) * XH / H1
+       ELSEIF (XH .LT. H2) THEN
+        YA(I) = V1 + (V2 - V1) * (XH - H1) / (H2 - H1)
+       ELSEIF (H2 .LT. 24.) THEN
+        YA(I) = V2 + (VAVE - V2) * (XH - H2) / (24. - H2)
+       ELSE
+        YA(I) = V2
        ENDIF
-        
-       IF (I .LT. ITEST1) THEN
-C       ON FIRST SLOPE: y2 = y1 - m * (x1-x2)
-        YA(I) = YA(1) - (SLOPE1 * (XA(1) -XA(I)))
-        GO TO 12
-       ENDIF
-
-C      AT FIRST MINIMUM OR MAXIMUM?
-       IF (I .EQ. ITEST1) THEN
-C       AT MINIMUM OR MAXIMUM
-        if (timin .lt. timax) then
-         YA(I) = VSMIN 
-        else
-         YA(I) = VSMAX
-        endif   
-        GO TO 12
-       ENDIF
-         
-       IF (I .LT. ITEST2) THEN 
-C       ON SECOND SLOPE 
-        if (timin .lt. timax) then
-         YA(I) = VSMIN - (SLOPE2 * (TIMIN - XA(I)))
-        else 
-         YA(I) = VSMAX - (SLOPE2 * (TIMAX - XA(I)))   
-C        Correcting for occasional overshoot when times not exactly 
-C        on the hour
-         if (ya(i) .gt. vsmax) then
-          ya(i) = vsmax
-         endif              
-        endif   
-        GO TO 12
-       ENDIF
-
-C      AT SECOND MIN OR MAX?
-       IF (I .EQ. ITEST2) THEN
-        if (timin .lt. timax) then
-         YA(I) = VSMAX 
-        else
-         YA(I) = VSMIN
-        endif
-        GO TO 12
-       ENDIF
-        
-       IF (I .GT. ITEST2) THEN
-C       ON SLOPE 3 
-        if (timin .lt. timax) then
-         YA(I) = VSMAX - (SLOPE3 * (TIMAX - XA(I)))  
-        else 
-         YA(I) = VSMIN - (SLOPE3 * (TIMIN - XA(I)))  
-        endif  
-       ENDIF 
-12    CONTINUE 
+12    CONTINUE
 C     END OF LOOP LOOKING FOR DEPENDENT VALUE
 
 C     SET POSSIBLE NEG. VALUES TO POSITIVE VALUES
