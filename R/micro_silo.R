@@ -823,19 +823,16 @@ micro_silo <- function(
       #rad.correct <- 1# + median(delta.radiation2[, 2] / delta.radiation2[, 1])
       #plot(allclearsky * rad.correct, type = 'l')
       #points(radiation, type = 'h', col = 2)
-      cloud <- (1 - radiation / allclearsky) * 100
+      cloud <- (1 - radiation / allclearsky) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
       cloud[cloud<0]<-0
       cloud[cloud>100]<-100
       if(clearsky == 1){
         cloud <- cloud * 0
       }
       #plot(cloud, type = 'l')
-      CCMAXX<-as.numeric(cloud)
-      CCMINN<-CCMAXX
-      CCMINN<-CCMINN*0.5
-      CCMAXX<-CCMAXX*2
-      CCMINN[CCMINN>100]<-100
-      CCMAXX[CCMAXX>100]<-100
+      # max = 4 x min where possible, mean = cloud
+      CCMAXX <- pmin(as.numeric(cloud) * 1.6, 100)
+      CCMINN <- 2 * as.numeric(cloud) - CCMAXX
       if(save == 1){
         cat("saving met data for later \n")
         save(CCMAXX, file = 'CCMAXX.Rda')

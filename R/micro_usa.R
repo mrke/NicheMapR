@@ -924,18 +924,15 @@ micro_usa <- function(
         cut <- as.numeric(days[1] - as.POSIXct(paste0('01/01/', ystart), format = "%d/%m/%Y") + 1)
         allclearsky <- allclearsky[cut:(cut+countday-1)]
       }
-      cloud <- (1 - solar / allclearsky) * 100
+      cloud <- (1 - solar / allclearsky) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
       cloud[cloud<0]<-0
       cloud[cloud>100]<-100
       if(clearsky == 1){
         cloud <- cloud * 0
       }
-      CCMAXX<-as.numeric(cloud)
-      CCMINN<-CCMAXX
-      CCMINN<-CCMINN*0.5
-      CCMAXX<-CCMAXX*2
-      CCMINN[CCMINN>100]<-100
-      CCMAXX[CCMAXX>100]<-100
+      # max = 4 x min where possible, mean = cloud
+      CCMAXX <- pmin(as.numeric(cloud) * 1.6, 100)
+      CCMINN <- 2 * as.numeric(cloud) - CCMAXX
       Wind[Wind==0]<-0.1
       if(save == 1){
         cat("saving met data for later \n")

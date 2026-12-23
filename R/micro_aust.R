@@ -998,15 +998,12 @@ micro_aust <- function(
       allclearsky <- allclearsky[1:ndays]
       # convert from W/d to MJ/d
       allclearsky <- allclearsky * 3600 / 1e6
-      cloud <- (1 - sol / allclearsky) * 100
+      cloud <- (1 - sol / allclearsky) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
       cloud[cloud < 0] <- 0
       cloud[cloud > 100] <- 100
-      CCMAXX <- as.numeric(cloud)
-      CCMINN <- CCMAXX
-      CCMINN <- CCMINN * 0.5
-      CCMAXX <- CCMAXX * 2
-      CCMINN[CCMINN > 100] <- 100
-      CCMAXX[CCMAXX > 100] <- 100
+      # max = 4 x min where possible, mean = cloud
+      CCMAXX <- pmin(as.numeric(cloud) * 1.6, 100)
+      CCMINN <- 2 * as.numeric(cloud) - CCMAXX
       TMAXX <- tmax
       TMINN <- tmin
       VAPRES_max <- apply(cbind(vph09, vph15), FUN = max, MARGIN = 1) * 100 # convert from hectopascals to pascals
@@ -1300,7 +1297,7 @@ micro_aust <- function(
             if(scenario != ""){
               solar <- solar*SOLAR_diff
             }
-            cloud <- (1 - solar / allclearsky) * 100
+            cloud <- (1 - solar / allclearsky) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
             cloud[cloud < 0] <- 0
             cloud[cloud > 100] <- 100
             CCMAXX <- as.numeric(cloud)
@@ -1353,7 +1350,7 @@ micro_aust <- function(
             if(scenario != ""){
               output_AWAPDaily[, 9] <- output_AWAPDaily[, 9] * SOLAR_diff
             }
-            cloud <- (1 - as.data.frame(output_AWAPDaily$sol) / as.data.frame(output_AWAPDaily$clearsky)) * 100
+            cloud <- (1 - as.data.frame(output_AWAPDaily$sol) / as.data.frame(output_AWAPDaily$clearsky)) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
             cloud[cloud < 0] <- 0
             cloud[cloud > 100] <- 100
             cloud <- as.matrix(cbind(output_AWAPDaily[, 4], cloud))
@@ -1720,17 +1717,16 @@ micro_aust <- function(
             message('min wind * 0.5 \n')
             message('max wind * 2 \n')
           }
-          CCMINN <- CCMINN * 0.5
-          CCMAXX <- CCMAXX * 2
-          CCMINN[CCMINN > 100] <- 100
-          CCMAXX[CCMAXX > 100] <- 100
+          # max = 4 x min where possible, mean = cloud
+          CCMAXX <- pmin(CCMINN * 1.6, 100)
+          CCMINN <- 2 * CCMINN - CCMAXX
           if(clearsky == 1){
             CCMINN <- CCMINN * 0
             CCMAXX <- CCMAXX * 0
             message('running for clear sky conditions')
           }else{
-            message('min cloud * 0.5 \n')
-            message('max cloud * 2 \n')
+            message('min cloud * 0.4 \n')
+            message('max cloud * 1.6 \n')
           }
         }else{
           if(clearsky == 1){

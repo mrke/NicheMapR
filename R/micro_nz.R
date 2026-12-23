@@ -915,7 +915,7 @@ micro_nz <- function(
           clear<-clearskysum
         }
         clear <-  clear * 3600 / 1e6 # to MJ/d
-        cloud<-(1-Rad/clear)*100
+        cloud<-(1-Rad/clear)/0.64*100 # inverse of the Angstrom relation applied in the Fortran
         cloud[cloud<0]<-0
         cloud[cloud>100]<-100
         CCMAXX<-as.numeric(cloud)
@@ -950,7 +950,7 @@ micro_nz <- function(
         }else{
           clear<-clearskysum
         }
-        cloud<-(1-Rad/clear)*100
+        cloud<-(1-Rad/clear)/0.64*100 # inverse of the Angstrom relation applied in the Fortran
         cloud[cloud<0]<-0
         cloud[cloud>100]<-100
         CCMAXX<-as.numeric(c(CCMAXX,cloud))

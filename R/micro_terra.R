@@ -1085,15 +1085,12 @@ micro_terra <- function(
     #allclearsky <- allclearsky[1:ndays]
     # convert from W/d to MJ/d
     #allclearsky <- allclearsky * 3600 / 1e6
-    cloud <- (1 - SRAD / clearskymean) * 100
+    cloud <- (1 - SRAD / clearskymean) / 0.64 * 100 # inverse of the Angstrom relation applied in the Fortran
     cloud[cloud < 0] <- 0
     cloud[cloud > 100] <- 100
-    CCMINN <- cloud * 0.5
-    CCMAXX <- cloud * 2
-    CCMINN[CCMINN > 100] <- 100
-    CCMAXX[CCMAXX > 100] <- 100
-    CCMINN[CCMINN < 0] <- 0
-    CCMAXX[CCMAXX < 0] <- 0
+    # max = 4 x min where possible, mean = cloud
+    CCMAXX <- pmin(cloud * 1.6, 100)
+    CCMINN <- 2 * cloud - CCMAXX
     #CCMINN <- CLIMATE[, 86:97] / 10
     if(clearsky == 1){
       CCMINN <- CCMINN * 0

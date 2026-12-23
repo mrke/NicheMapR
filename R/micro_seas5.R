@@ -445,7 +445,7 @@ micro_seas5 <- function(
     cat("running micro_global to get clear sky solar \n")
     micro_clearsky <- micro_global(loc = c(x[1], x[2]), clearsky = 1, timeinterval = 365, solonly = 1, run.gads = run.gads)
     clearsky_daily <- aggregate(micro_clearsky$metout[, 13] / 1e6 * 3600, by = list(micro_clearsky$metout[, 1]), FUN = sum)[, 2]
-    cloud <- pmin(pmax(1 - SOLAR / clearsky_daily[pmin(doy, 365)], 0), 1)
+    cloud <- pmin(pmax((1 - SOLAR / clearsky_daily[pmin(doy, 365)]) / 0.64, 0), 1) # inverse of the Angstrom relation applied in the Fortran
     CCMINN <- pmax(cloud - (tcc_mean_all[keep] - tcc_min_all[keep]), 0) * 100
     CCMAXX <- pmin(cloud + (tcc_max_all[keep] - tcc_mean_all[keep]), 1) * 100
   }else{
