@@ -77,6 +77,9 @@ C     REPINT(N)    RECIPROCAL OF EPINT
       double precision TMAX,TMIN,TSTOR,tw,tdd,TI,tmg,tlam5,amg
       double precision TNEW,to,tophalf,tr,ts,tsn,tsolmx,TSRHR,TSNHR
       double precision vmax,vmin,w,z,zsl,ZSLNEW,zslsto,zz
+      double precision cldprev,cldscl,cldsum,soltot,vtarg,cldrat,vsmn,
+     & vsmx
+      integer KK
       double precision soilprop,rainfall
       double precision tannul2,ahoriz,hori,azi,moist
       double precision altfct1,altfct2,altfct3,altfct4,alt,tai
@@ -1302,8 +1305,34 @@ C      TIME OF MINIMUM, RELATIVE TO SOLAR NOON
        TIMIN = TIMTMX
        TIMAX = TIMSR
        IVAR = 2
+       CLDPREV = ICLD
        CALL VSINE(IVAR,VMIN,VMAX,TIMIN,TIMAX)
 C       " PUNCHING" CLOUD COVER OUT DONE IN SUBROUTINE VSINE
+C      SCALE MIN/MAX SO CLEAR-SKY-WEIGHTED CLOUD = DAILY MEAN
+       VTARG = (VMIN + VMAX) / 2.
+       SOLTOT = 0.
+       DO 2016 JJ = 1,24
+        SOLTOT = SOLTOT + OSTORE(JJ)
+2016   CONTINUE
+       IF ((VTARG .GT. 0.) .AND. (SOLTOT .GT. 0.)) THEN
+        CLDSCL = 1.
+        DO 2018 KK = 1,50
+         CLDSUM = 0.
+         DO 2017 JJ = 1,24
+          CLDSUM = CLDSUM + OSTORE(JJ) * CLDS((CNT-1)*25+JJ)
+2017     CONTINUE
+         IF (CLDSUM .LE. 0.) GOTO 2019
+         CLDRAT = VTARG * SOLTOT / CLDSUM
+         IF (ABS(CLDRAT - 1.) .LT. 1.E-6) GOTO 2019
+         IF ((CLDRAT .GT. 1.) .AND. (VMIN*CLDSCL .GE. 100.)) GOTO 2019
+         CLDSCL = CLDSCL * CLDRAT
+         VSMN = MIN(VMIN*CLDSCL, 100.D0)
+         VSMX = MIN(VMAX*CLDSCL, 100.D0)
+         ICLD = CLDPREV
+         CALL VSINE(IVAR,VSMN,VSMX,TIMIN,TIMAX)
+2018    CONTINUE
+2019    CONTINUE
+       ENDIF
       ENDIF
 C     WIND SPEED
       IF ((ANS18 .EQ. 'N') .OR. (ANS18 .EQ. 'n'))THEN

@@ -148,7 +148,9 @@ water_metabolism <- function(mrate = mrate,
   gtot <- gprot + gfat + gcarb
 
   H2OFree_g <- gtot / p_dry - gtot
-  H2OMet_g <- mrate * (gprotpg * H2O_per_g_prot / e_prot + gfatpg * H2O_per_g_fat / e_fat + gcarbpg * H2O_per_g_carb / e_carb)
+  # metabolism burns the absorbed nutrients in proportion to their energy
+  H2O_per_g_abs <- gprotpg * H2O_per_g_prot + gfatpg * H2O_per_g_fat + kap_carb * totcarb * H2O_per_g_carb
+  H2OMet_g <- mrate * H2O_per_g_abs / jabspgr
 
   gurea <- gprot * urea_per_g_prot
   if(p_urea > 0){
